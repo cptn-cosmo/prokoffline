@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QMessageBox, QScrollArea, QSplitter, QStackedWidget,
@@ -250,6 +250,7 @@ class CourseView(QWidget):
         self.left_lay.addStretch(1)
         left_scroll.setWidget(left)
         self.left_scroll = left_scroll
+        left_scroll.viewport().installEventFilter(self)
         split.addWidget(left_scroll)
 
         # ---- right: lessons
@@ -286,18 +287,23 @@ class CourseView(QWidget):
 
     # ---- sizing: keep the player 16:9
 
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        self._fit_player()
-
-    def showEvent(self, e):
-        super().showEvent(e)
-        self._fit_player()
+    # The viewport is resized by window resizes *and* splitter drags, and only
+    # gets its real width after layout, so follow its resize events.
+    def eventFilter(self, obj, e):
+        if obj is self.left_scroll.viewport() and e.type() == QEvent.Type.Resize:
+            self._fit_player()
+        return super().eventFilter(obj, e)
 
     def _fit_player(self):
-        w = self.left_scroll.viewport().width()
-        if w > 0:
-            self.player_holder.setFixedHeight(int(w * 9 / 16) + 64)
+        vp = self.left_scroll.viewport()
+        w, h = vp.width(), vp.height()
+        if w <= 0 or not self.player.parent():  # detached while fullscreen
+            return
+        target = int(w * 9 / 16) + 64  # 16:9 video + controls bar
+        if h > 0:
+            target = min(target, max(260, int(h * 0.78)))  # keep the lesson title in view
+        if self.player_holder.height() != target:
+            self.player_holder.setFixedHeight(target)
 
     # ---- loading
 

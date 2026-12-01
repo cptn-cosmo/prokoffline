@@ -1,7 +1,7 @@
 # Maintainer: Cosmo <cptn-cosmo at users dot noreply dot github dot com>
 
 pkgname=prokoffline
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Native Qt 6 client for your Proko courses: stream lessons and download videos and attachments for offline viewing'
 arch=('any')

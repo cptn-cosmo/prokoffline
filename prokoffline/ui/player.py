@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
-from PySide6.QtMultimediaWidgets import QVideoWidget
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QAction, QActionGroup, QColor, QFont, QImage, QKeySequence, QPainter, QShortcut,
+)
+from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer, QVideoFrame, QVideoSink
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QMenu, QSlider, QStackedLayout, QStyle, QStyleOptionSlider,
-    QToolButton, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QMenu, QSlider, QStyle, QStyleOptionSlider, QToolButton, QVBoxLayout,
+    QWidget,
 )
 
 from .. import icons, theme
@@ -36,8 +37,69 @@ class SeekSlider(QSlider):
 
 
 class _VideoArea(QWidget):
+    """Paints frames from a QVideoSink with QPainter.
+
+    QVideoWidget is avoided on purpose: on Wayland it creates a native child
+    surface and switches the whole top-level window to RHI/OpenGL composition,
+    which makes the window decoration flicker (black blocks in the titlebar).
+    Painting frames ourselves keeps the window a plain raster surface.
+    """
+
     double_clicked = Signal()
     clicked = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.sink = QVideoSink(self)
+        self.sink.videoFrameChanged.connect(self._on_frame)
+        self._img = QImage()
+        self._subtitle = ""
+        self.show_subtitles = False
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+
+    def _on_frame(self, frame: QVideoFrame):
+        if not frame.isValid():
+            return
+        self._img = frame.toImage()
+        self._subtitle = frame.subtitleText() if self.show_subtitles else ""
+        self.update()
+
+    def clear(self):
+        self._img = QImage()
+        self._subtitle = ""
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), Qt.GlobalColor.black)
+        if self._img.isNull():
+            return
+        size = self._img.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        target = QRect(QPoint((self.width() - size.width()) // 2, (self.height() - size.height()) // 2), size)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, size != self._img.size())
+        p.drawImage(target, self._img)
+        if self._subtitle:
+            self._draw_subtitle(p, target)
+
+    def _draw_subtitle(self, p: QPainter, video: QRect):
+        f = QFont(self.font())
+        f.setPixelSize(max(14, video.height() // 22))
+        f.setWeight(QFont.Weight.DemiBold)
+        p.setFont(f)
+        fm = p.fontMetrics()
+        box_w = int(video.width() * 0.86)
+        text_rect = fm.boundingRect(QRect(0, 0, box_w, video.height()),
+                                    Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap, self._subtitle)
+        pad = f.pixelSize() // 3
+        r = text_rect.adjusted(-pad * 2, -pad, pad * 2, pad)
+        r.moveCenter(QPoint(video.center().x(), 0))
+        r.moveBottom(video.bottom() - video.height() // 14)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 170))
+        p.drawRoundedRect(r, 6, 6)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self._subtitle)
 
     def mouseDoubleClickEvent(self, e):
         self.double_clicked.emit()
@@ -75,13 +137,10 @@ class Player(QFrame):
         lay.setSpacing(0)
 
         self.area = _VideoArea()
-        self.area.setStyleSheet("background:#000;")
-        stack = QStackedLayout(self.area)
-        stack.setStackingMode(QStackedLayout.StackingMode.StackAll)
-        self.video = QVideoWidget()
-        self.video.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
-        self.video.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.player.setVideoOutput(self.video)
+        self.area.setMinimumHeight(160)
+        stack = QVBoxLayout(self.area)
+        stack.setContentsMargins(0, 0, 0, 0)
+        self.player.setVideoSink(self.area.sink)
 
         self.overlay = QWidget()
         self.overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -94,8 +153,6 @@ class Player(QFrame):
         self.message.setMaximumWidth(520)
         ol.addWidget(self.message, 0, Qt.AlignmentFlag.AlignCenter)
         stack.addWidget(self.overlay)
-        stack.addWidget(self.video)
-        self.overlay.raise_()
         lay.addWidget(self.area, 1)
 
         # ---- controls
@@ -232,6 +289,7 @@ class Player(QFrame):
         self.source_chip.setText(source_label)
         self.cc_btn.hide()
         self.cc_btn.setChecked(False)
+        self.area.clear()
         self.show_message("", busy=True)
         self.player.setSource(url)
         if autoplay:
@@ -242,6 +300,7 @@ class Player(QFrame):
         self._save_position()
         self.player.stop()
         self.player.setSource(QUrl())
+        self.area.clear()
         self._lesson_id = None
 
     def toggle(self):
@@ -386,6 +445,7 @@ class Player(QFrame):
             self.player.setActiveSubtitleTrack(-1)
 
     def _toggle_cc(self, on: bool):
+        self.area.show_subtitles = on
         self.player.setActiveSubtitleTrack(0 if on and self.player.subtitleTracks() else -1)
         self.cc_btn.setIcon(icons.icon("captions", theme.ACCENT if on else "#d6dae4", active=theme.TEXT))
 
