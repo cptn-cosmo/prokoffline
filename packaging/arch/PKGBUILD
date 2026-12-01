@@ -1,0 +1,49 @@
+# Maintainer: Cosmo <cptn-cosmo at users dot noreply dot github dot com>
+
+pkgname=prokoffline
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Native Qt 6 client for your Proko courses: stream lessons and download videos and attachments for offline viewing'
+arch=('any')
+url='https://github.com/cptn-cosmo/prokoffline'
+license=('MIT')
+depends=(
+  'ffmpeg'
+  'hicolor-icon-theme'
+  'pyside6'
+  'python'
+  'python-requests'
+  'qt6-base'
+  'qt6-multimedia'
+  'qt6-multimedia-ffmpeg'
+  'qt6-svg'
+  'yt-dlp'
+)
+makedepends=(
+  'git'
+  'python-build'
+  'python-installer'
+  'python-setuptools'
+  'python-wheel'
+)
+optdepends=('qt6-webengine: sign in through the proko.com web page (Google/Apple accounts)')
+source=("$pkgname::git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname"
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd "$pkgname"
+  QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
+}
+
+package() {
+  cd "$pkgname"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 data/prokoffline.desktop "$pkgdir/usr/share/applications/prokoffline.desktop"
+  install -Dm644 data/prokoffline.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/prokoffline.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

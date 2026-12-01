@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Proko Offline
+GenericName=Course Player
+Comment=Watch and download your Proko courses for offline viewing
+Exec=prokoffline
+Icon=prokoffline
+Terminal=false
+Categories=Education;Art;AudioVideo;Video;Player;
+Keywords=proko;drawing;art;course;video;offline;
+StartupWMClass=prokoffline

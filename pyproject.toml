@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prokoffline"
+version = "0.1.0"
+description = "Native Qt 6 desktop client for your Proko courses: stream lessons, download videos and attachments for offline viewing."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "PySide6>=6.6",       # QtWidgets, QtMultimedia (FFmpeg backend), QtWebEngine, QtSvg
+    "requests>=2.31",
+    "yt-dlp>=2024.1",
+]
+
+[project.scripts]
+prokoffline = "prokoffline.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["prokoffline*"]
